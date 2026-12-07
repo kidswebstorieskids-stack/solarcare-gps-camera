@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a7d3b">
+<title>solarCare GPS Camera</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --primary: #0a7d3b;
+    --primary-dark: #066028;
+    --accent: #f59e0b;
+    --bg: #0f1419;
+    --panel: #1a2028;
+    --panel-2: #232b35;
+    --text: #e8eef5;
+    --muted: #8a96a3;
+    --danger: #dc2626;
+    --ok: #22c55e;
+  }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 560px;
+    margin: 0 auto;
+    position: relative;
+  }
+  /* Header */
+  header {
+    background: var(--primary);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.05rem; }
+  .brand .sun {
+    width: 22px; height: 22px;
+    background: radial-gradient(circle at 35% 35%, #fbbf24, var(--accent));
+    border-radius: 50%;
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .brand small { font-weight: 400; opacity: 0.85; font-size: 0.78rem; }
+  .gps-status { font-size: 0.72rem; color: rgba(255,255,255,0.85); display: flex; align-items: center; gap: 6px; font-family: ui-monospace, monospace; }
+  .gps-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; transition: background .2s; }
+  .gps-dot.active { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .gps-dot.error { background: var(--danger); }
+
+  /* Viewfinder */
+  .viewfinder {
+    flex: 1;
+    position: relative;
+    background: #000;
+    overflow: hidden;
+    min-height: 0;
+  }
+  #video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .overlay-info {
+    position: absolute;
+    top: 10px; left: 10px;
+    background: rgba(0,0,0,0.55);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.7rem;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    line-height: 1.55;
+    pointer-events: none;
+    min-width: 150px;
+    display: none;
+  }
+  .overlay-info .row { display: flex; justify-content: space-between; gap: 12px; }
+  .overlay-info .label { color: var(--accent); font-weight: 700; }
+  .compass {
+    position: absolute;
+    top: 10px; right: 10px;
+    width: 52px; height: 52px;
+    background: rgba(0,0,0,0.55);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    border-radius: 50%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: #fff;
+  }
+  .compass-needle {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.3);
+    position: relative;
+  }
+  .compass-needle::before {
+    content: "N";
+    position: absolute;
+    top: -2px; left: 50%;
+    transform: translateX(-50%);
+    color: var(--danger);
+    font-size: 0.55rem;
+  }
+  .compass-needle::after {
+    content: "";
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 2px; height: 14px;
+    background: linear-gradient(to bottom, var(--danger) 50%, #fff 50%);
+    transform-origin: 50% 0;
+    transform: translate(-50%, 0) rotate(0deg);
+  }
+  .badge-count {
+    position: absolute;
+    top: 10px; right: 72px;
+    background: var(--accent);
+    color: #000;
+    font-size: 0.65rem;
+    font-weight: 700;
+    border-radius: 10px;
+    padding: 2px 7px;
+    display: none;
+  }
+
+  /* Start screen */
+  .start-screen {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    background: linear-gradient(160deg, #0a7d3b 0%, #0f1419 75%);
+  }
+  .start-screen .sun-big {
+    width: 64px; height: 64px;
+    background: radial-gradient(circle at 35% 35%, #fbbf24, var(--accent));
+    border-radius: 50%;
+    box-shadow: 0 0 24px var(--accent);
+    margin-bottom: 18px;
+  }
+  .start-screen h2 { margin-bottom: 10px; font-size: 1.35rem; }
+  .start-screen p { color: rgba(255,255,255,0.75); margin-bottom: 22px; font-size: 0.85rem; max-width: 340px; line-height: 1.5; }
+  .btn-primary {
+    background: #fff;
+    color: var(--primary-dark);
+    border: none;
+    padding: 13px 26px;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+  }
+  .btn-primary:active { transform: scale(0.97); }
+  .btn-primary:disabled { opacity: 0.55; }
+  .start-hint { margin-top: 16px; font-size: 0.7rem; color: rgba(255,255,255,0.5); }
+
+  /* Site + notes form */
+  .form-bar {
+    background: var(--panel);
+    padding: 8px 12px;
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+    border-top: 1px solid rgba(255,255,255,0.05);
+  }
+  .form-bar input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    min-width: 0;
+  }
+  .form-bar input:focus { outline: none; border-color: var(--primary); }
+  .form-bar input::placeholder { color: var(--muted); }
+
+  /* Controls */
+  .controls {
+    background: var(--panel);
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  .ctrl-btn {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.65rem;
+    cursor: pointer;
+    padding: 6px 8px;
+    border-radius: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .ctrl-btn:active { background: rgba(255,255,255,0.08); }
+  .ctrl-btn svg { width: 24px; height: 24px; }
+  .capture-wrap { flex: 0 0 auto; display: flex; justify-content: center; padding: 0 6px; }
+  .capture-btn {
+    width: 68px; height: 68px;
+    border-radius: 50%;
+    background: #fff;
+    border: 4px solid var(--panel);
+    box-shadow: 0 0 0 3px #fff;
+    cursor: pointer;
+    transition: transform .08s;
+  }
+  .capture-btn:active { transform: scale(0.9); }
+  .capture-btn:disabled { background: #555; box-shadow: 0 0 0 3px #555; cursor: not-allowed; }
+
+  /* Flash */
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .12s; }
+  .flash.fire { opacity: 0.85; }
+
+  /* Slide-up panels */
+  .sheet {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%) translateY(100%);
+    width: 100%;
+    max-width: 560px;
+    background: var(--panel);
+    border-radius: 16px 16px 0 0;
+    transition: transform .28s ease;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    max-height: 85vh;
+  }
+  .sheet.open { transform: translateX(-50%) translateY(0); }
+  .sheet-header {
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    flex-shrink: 0;
+  }
+  .sheet-header h3 { font-size: 1rem; }
+  .sheet-close {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  .sheet-close:active { background: rgba(255,255,255,0.1); }
+  .sheet-body { flex: 1; min-height: 0; overflow-y: auto; }
+
+  /* Map */
+  #map { width: 100%; height: 100%; min-height: 320px; background: #0a0e12; }
+  .map-wrap { flex: 1; min-height: 320px; }
+
+  /* Gallery */
+  .gallery-list {
+    padding: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+  .gallery-item {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--panel-2);
+    aspect-ratio: 3/4;
+  }
+  .gallery-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .gallery-item .meta {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.85), transparent);
+    padding: 18px 8px 6px;
+    font-size: 0.6rem;
+    font-family: ui-monospace, monospace;
+    color: #fff;
+    line-height: 1.3;
+    pointer-events: none;
+  }
+  .gallery-item .actions {
+    position: absolute;
+    top: 6px; right: 6px;
+    display: flex;
+    gap: 4px;
+  }
+  .gallery-item .actions button {
+    background: rgba(0,0,0,0.6);
+    border: none;
+    color: #fff;
+    width: 26px; height: 26px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gallery-item .actions button:active { background: rgba(255,255,255,0.25); }
+  .gallery-item .actions .del { background: rgba(220,38,38,0.8); }
+  .gallery-empty {
+    grid-column: 1/-1;
+    text-align: center;
+    color: var(--muted);
+    padding: 50px 20px;
+    font-size: 0.85rem;
+  }
+
+  .gallery-toolbar {
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .ghost-btn {
+    background: var(--panel-2);
+    border: 1px solid rgba(255,255,255,0.08);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ghost-btn:active { background: var(--bg); }
+  .ghost-btn:disabled { opacity: 0.4; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 110px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.88);
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    z-index: 1000;
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+    max-width: 90%;
+    text-align: center;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Backdrop for sheets */
+  .backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.4);
+    z-index: 90;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  .backdrop.show { opacity: 1; pointer-events: auto; }
+
+  /* Desktop framing */
+  @media (min-width: 600px) {
+    body { background: #06090c; }
+    .app { box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="sun"></div>
+      <span>solarCare<small>&nbsp;GPS Camera</small></span>
+    </div>
+    <div class="gps-status">
+      <div class="gps-dot" id="gpsDot"></div>
+      <span id="gpsStatus">searching…</span>
+    </div>
+  </header>
+
+  <div class="viewfinder" id="viewfinder">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="overlay-info" id="overlayInfo">
+      <div class="row"><span class="label">LAT</span><span id="ovLat">—</span></div>
+      <div class="row"><span class="label">LON</span><span id="ovLon">—</span></div>
+      <div class="row"><span class="label">ACC</span><span id="ovAcc">—</span></div>
+      <div class="row"><span class="label">ALT</span><span id="ovAlt">—</span></div>
+      <div class="row"><span class="label">HDG</span><span id="ovHdg">—</span></div>
+      <div class="row"><span class="label">TIME</span><span id="ovTime">—</span></div>
+    </div>
+    <div class="compass" id="compass">
+      <div class="compass-needle" id="compassNeedle"></div>
+      <span id="compassDeg" style="margin-top:2px">—°</span>
+    </div>
+    <div class="badge-count" id="badgeCount">0</div>
+    <div class="flash" id="flash"></div>
+
+    <div class="start-screen" id="startScreen">
+      <div class="sun-big"></div>
+      <h2>solarCare GPS Camera</h2>
+      <p>Capture site photos with embedded GPS coordinates, compass heading, and a live map. Built for fast field inspection of solar arrays.</p>
+      <button class="btn-primary" id="startBtn">📷 Start Camera</button>
+      <div class="start-hint">Requires camera &amp; location permissions · serves best over HTTPS</div>
+    </div>
+  </div>
+
+  <div class="form-bar">
+    <input type="text" id="siteName" placeholder="Site / project name (e.g. North Array #4)" autocomplete="off">
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="flipBtn" title="Flip camera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="3.5"/><path d="M16 9l2-2M18 7h-2M18 7v2"/></svg>
+      <span>Flip</span>
+    </button>
+    <div class="capture-wrap">
+      <button class="capture-btn" id="captureBtn" disabled aria-label="Capture photo"></button>
+    </div>
+    <button class="ctrl-btn" id="mapBtn" title="Open map">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l6 2 6-2v16l-6 2-6-2-6 2V6z"/><path d="M9 4v16M15 6v16"/></svg>
+      <span>Map</span>
+    </button>
+    <button class="ctrl-btn" id="galleryBtn" title="Gallery">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 17l-5-5-5 5-3-3-4 4"/></svg>
+      <span>Photos</span>
+    </button>
+  </div>
+</div>
+
+<!-- Map sheet -->
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="mapSheet">
+  <div class="sheet-header">
+    <h3>Location Map</h3>
+    <button class="sheet-close" data-close>×</button>
+  </div>
+  <div class="map-wrap"><div id="map"></div></div>
+</div>
+
+<!-- Gallery sheet -->
+<div class="sheet" id="gallerySheet">
+  <div class="sheet-header">
+    <h3>Photos (<span id="galleryCount">0</span>)</h3>
+    <button class="sheet-close" data-close>×</button>
+  </div>
+  <div class="gallery-toolbar">
+    <button class="ghost-btn" id="exportLog">⬇ Export CSV log</button>
+    <button class="ghost-btn" id="clearAll">🗑 Clear all</button>
+  </div>
+  <div class="sheet-body">
+    <div class="gallery-list" id="galleryList">
+      <div class="gallery-empty">No photos yet. Tap the shutter to capture your first GPS-tagged photo.</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const video = $('video');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+
+  let stream = null;
+  let facingMode = 'environment';
+  let gps = null;
+  let heading = null;
+  let map = null;
+  let marker = null;
+  let photos = [];
+
+  /* ---------- Toast ---------- */
+  function toast(msg, ms) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), ms || 1800);
+  }
+
+  /* ---------- GPS ---------- */
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(
+      pos => {
+        gps = pos;
+        $('gpsDot').classList.remove('error');
+        $('gpsDot').classList.add('active');
+        $('gpsStatus').textContent = '±' + pos.coords.accuracy.toFixed(0) + 'm';
+        updateOverlay();
+      },
+      err => {
+        $('gpsDot').classList.add('error');
+        $('gpsStatus').textContent = err.code === 1 ? 'denied' : 'no fix';
+      },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+    );
+  } else {
+    $('gpsStatus').textContent = 'unsupported';
+  }
+
+  /* ---------- Compass ---------- */
+  function onOrient(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
+    else if (typeof e.alpha === 'number' && e.alpha !== null) h = 360 - e.alpha;
+    if (h === null || isNaN(h)) return;
+    heading = h;
+    $('compass').style.display = 'flex';
+    // needle points north toward heading direction
+    $('compassNeedle').style.transform = 'rotate(' + h + 'deg)';
+    $('compassDeg').textContent = Math.round(h) + '°';
+    updateOverlay();
+  }
+  function startCompass() {
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+  }
+  async function requestCompassPermission() {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r === 'granted') startCompass();
+      } catch (e) { /* ignore */ }
+    } else {
+      startCompass();
+    }
+  }
+
+  function updateOverlay() {
+    if (gps) {
+      $('overlayInfo').style.display = 'block';
+      $('ovLat').textContent = gps.coords.latitude.toFixed(6);
+      $('ovLon').textContent = gps.coords.longitude.toFixed(6);
+      $('ovAcc').textContent = gps.coords.accuracy ? '±' + gps.coords.accuracy.toFixed(0) + 'm' : '—';
+      $('ovAlt').textContent = (gps.coords.altitude !== null && !isNaN(gps.coords.altitude))
+        ? gps.coords.altitude.toFixed(1) + 'm' : '—';
+    }
+    if (heading !== null) {
+      $('ovHdg').textContent = Math.round(heading) + '° ' + compassDir(heading);
+    }
+    const d = new Date();
+    $('ovTime').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function compassDir(deg) {
+    const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+    return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  }
+
+  /* ---------- Camera ---------- */
+  async function startCamera() {
+    $('startBtn').disabled = true;
+    $('startBtn').textContent = 'Starting…';
+    try {
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      $('startScreen').style.display = 'none';
+      $('captureBtn').disabled = false;
+      requestCompassPermission();
+    } catch (err) {
+      $('startBtn').disabled = false;
+      $('startBtn').innerHTML = '📷 Start Camera';
+      toast('Camera error: ' + (err.message || err.name), 3500);
+    }
+  }
+
+  async function flipCamera() {
+    if (!stream) return;
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    toast('Switching camera…', 1000);
+    try {
+      stream.getTracks().forEach(t => t.stop());
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } }, audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+    } catch (e) {
+      toast('Could not switch camera', 2000);
+    }
+  }
+
+  /* ---------- Capture ---------- */
+  function capture() {
+    if (!video.videoWidth) { toast('Camera not ready'); return; }
+    const w = video.videoWidth, h = video.videoHeight;
+    canvas.width = w; canvas.height = h;
+    ctx.save();
+    if (facingMode === 'user') { ctx.translate(w, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, 0, 0, w, h);
+    ctx.restore();
+
+    drawOverlay(w, h);
+
+    $('flash').classList.add('fire');
+    setTimeout(() => $('flash').classList.remove('fire'), 130);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const site = $('siteName').value.trim() || 'Unnamed site';
+    const photo = {
+      id: Date.now(),
+      dataUrl,
+      site,
+      lat: gps ? gps.coords.latitude : null,
+      lon: gps ? gps.coords.longitude : null,
+      acc: gps ? gps.coords.accuracy : null,
+      alt: gps ? gps.coords.altitude : null,
+      heading,
+      time: new Date().toISOString()
+    };
+    photos.push(photo);
+    updateGalleryCount();
+    updateBadge();
+    toast('Photo captured · ' + (gps ? 'GPS tagged' : 'no GPS'));
+  }
+
+  function drawOverlay(w, h) {
+    const fs = Math.max(14, Math.round(w / 55));
+    const pad = Math.round(fs * 0.7);
+    const mono = fs + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+    const sans = 'bold ' + Math.round(fs * 1.05) + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
+
+    const lines = [];
+    const site = $('siteName').value.trim();
+    lines.push({ text: site || 'solarCare field photo', bold: true, sans: true });
+    if (gps) {
+      lines.push('LAT  ' + gps.coords.latitude.toFixed(6));
+      lines.push('LON  ' + gps.coords.longitude.toFixed(6));
+      lines.push('ACC  ±' + gps.coords.accuracy.toFixed(0) + ' m');
+      if (gps.coords.altitude !== null && !isNaN(gps.coords.altitude)) {
+        lines.push('ALT  ' + gps.coords.altitude.toFixed(1) + ' m');
+      }
+    } else {
+      lines.push('LAT  —');
+      lines.push('LON  —');
+    }
+    if (heading !== null) {
+      lines.push('HDG  ' + Math.round(heading) + '° ' + compassDir(heading));
+    }
+    const d = new Date();
+    lines.push(d.toLocaleString());
+
+    // measure
+    ctx.font = mono;
+    let maxW = 0;
+    lines.forEach(l => {
+      const txt = typeof l === 'string' ? l : l.text;
+      ctx.font = (l.sans) ? sans : mono;
+      maxW = Math.max(maxW, ctx.measureText(txt).width);
+    });
+    const lineH = Math.round(fs * 1.45);
+    const boxW = Math.round(maxW + pad * 2);
+    const boxH = lineH * lines.length + pad * 2;
+    const x = pad, y = h - boxH - pad;
+
+    // panel
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    roundRect(ctx, x, y, boxW, boxH, 8);
+    ctx.fill();
+
+    // accent bar on left
+    ctx.fillStyle = '#0a7d3b';
+    ctx.fillRect(x, y, 4, boxH);
+
+    // text
+    ctx.textBaseline = 'top';
+    lines.forEach((l, i) => {
+      const txt = typeof l === 'string' ? l : l.text;
+      ctx.font = (l.sans) ? sans : mono;
+      ctx.fillStyle = l.sans ? '#fbbf24' : '#ffffff';
+      ctx.fillText(txt, x + pad + 4, y + pad + i * lineH);
+    });
+
+    // brand badge top-right
+    const badge = 'solarCare';
+    ctx.font = sans;
+    const bw = ctx.measureText(badge).width + pad * 1.4;
+    const bh = Math.round(fs * 1.05) + pad;
+    const bx = w - bw - pad / 2, by = pad / 2;
+    ctx.fillStyle = 'rgba(10,125,59,0.92)';
+    roundRect(ctx, bx, by, bw, bh, 6);
+    ctx.fill();
+    // sun dot
+    ctx.beginPath();
+    ctx.arc(bx + bh / 2, by + bh / 2, bh * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge, bx + bh * 0.9, by + bh / 2);
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  /* ---------- Gallery ---------- */
+  function updateGalleryCount() { $('galleryCount').textContent = photos.length; }
+  function updateBadge() {
+    const b = $('badgeCount');
+    if (photos.length > 0) { b.style.display = 'block'; b.textContent = photos.length; }
+    else b.style.display = 'none';
+  }
+
+  function renderGallery() {
+    const list = $('galleryList');
+    if (photos.length === 0) {
+      list.innerHTML = '<div class="gallery-empty">No photos yet. Tap the shutter to capture your first GPS-tagged photo.</div>';
+      return;
+    }
+    list.innerHTML = '';
+    photos.slice().reverse().forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'gallery-item';
+      const latStr = p.lat !== null ? p.lat.toFixed(5) : '—';
+      const lonStr = p.lon !== null ? p.lon.toFixed(5) : '—';
+      const hdgStr = p.heading !== null ? Math.round(p.heading) + '° ' + compassDir(p.heading) : '';
+      div.innerHTML =
+        '<img src="' + p.dataUrl + '" alt="">' +
+        '<div class="actions">' +
+          '<button data-act="dl" data-id="' + p.id + '" title="Download">⬇</button>' +
+          '<button class="del" data-act="rm" data-id="' + p.id + '" title="Delete">×</button>' +
+        '</div>' +
+        '<div class="meta">' + escapeHtml(p.site) + '<br>' + latStr + ', ' + lonStr +
+        (hdgStr ? '<br>' + hdgStr : '') + '</div>';
+      list.appendChild(div);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  $('galleryList').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const p = photos.find(x => x.id === id);
+    if (!p) return;
+    if (btn.dataset.act === 'dl') {
+      const a = document.createElement('a');
+      a.href = p.dataUrl;
+      const safe = (p.site || 'unnamed').replace(/[^a-z0-9]+/gi, '_').toLowerCase().replace(/^_|_$/g, '') || 'unnamed';
+      a.download = 'solarcare_' + safe + '_' + p.id + '.jpg';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } else if (btn.dataset.act === 'rm') {
+      photos = photos.filter(x => x.id !== id);
+      updateGalleryCount();
+      updateBadge();
+      renderGallery();
+    }
+  });
+
+  /* ---------- Export CSV ---------- */
+  $('exportLog').addEventListener('click', () => {
+    if (photos.length === 0) { toast('No photos to export'); return; }
+    const head = ['id','timestamp','site','latitude','longitude','accuracy_m','altitude_m','heading_deg','heading_dir'];
+    const rows = [head];
+    photos.forEach(p => {
+      rows.push([
+        p.id,
+        p.time,
+        p.site,
+        p.lat !== null ? p.lat : '',
+        p.lon !== null ? p.lon : '',
+        p.acc !== null ? p.acc.toFixed(1) : '',
+        p.alt !== null && !isNaN(p.alt) ? p.alt.toFixed(1) : '',
+        p.heading !== null ? Math.round(p.heading) : '',
+        p.heading !== null ? compassDir(p.heading) : ''
+      ]);
+    });
+    const csv = rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'solarcare_gps_log_' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast('Exported ' + photos.length + ' records');
+  });
+
+  $('clearAll').addEventListener('click', () => {
+    if (photos.length === 0) return;
+    if (!confirm('Delete all ' + photos.length + ' captured photos?')) return;
+    photos = [];
+    updateGalleryCount();
+    updateBadge();
+    renderGallery();
+  });
+
+  /* ---------- Sheets ---------- */
+  const backdrop = $('backdrop');
+  function openSheet(el) {
+    el.classList.add('open');
+    backdrop.classList.add('show');
+  }
+  function closeSheets() {
+    document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+    backdrop.classList.remove('show');
+  }
+  backdrop.addEventListener('click', closeSheets);
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+
+  $('galleryBtn').addEventListener('click', () => { renderGallery(); openSheet($('gallerySheet')); });
+
+  /* ---------- Map ---------- */
+  function ensureMap() {
+    if (map) return;
+    map = L.map('map', { zoomControl: true, attributionControl: true }).setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors',
+      maxZoom: 19
+    }).addTo(map);
+  }
+  $('mapBtn').addEventListener('click', () => {
+    openSheet($('mapSheet'));
+    setTimeout(() => {
+      ensureMap();
+      map.invalidateSize();
+      if (gps) {
+        const lat = gps.coords.latitude, lon = gps.coords.longitude;
+        if (marker) marker.setLatLng([lat, lon]);
+        else marker = L.marker([lat, lon]).addTo(map);
+        marker.bindPopup('Current location<br>±' + gps.coords.accuracy.toFixed(0) + 'm').openPopup();
+        map.setView([lat, lon], 16);
+      } else {
+        toast('No GPS fix yet');
+      }
+    }, 320);
+  });
+
+  // Re-add photo markers when map opens with existing photos
+  function refreshPhotoMarkers() {
+    if (!map) return;
+    // keep single current-location marker; could extend to show all photos
+  }
+
+  /* ---------- Wire-up ---------- */
+  $('startBtn').addEventListener('click', startCamera);
+  $('captureBtn').addEventListener('click', capture);
+  $('flipBtn').addEventListener('click', flipCamera);
+
+  // keyboard: space = capture (desktop)
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && !$('startScreen').offsetParent === false) {}
+    if (e.code === 'Space' && !$('captureBtn').disabled && document.activeElement.tagName !== 'INPUT') {
+      e.preventDefault();
+      capture();
+    }
+    if (e.key === 'Escape') closeSheets();
+  });
+
+  updateBadge();
+})();
+</script>
+</body>
+</html>
